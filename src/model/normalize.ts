@@ -1,5 +1,5 @@
 import { hasTemplate, DEFAULT_TEMPLATE } from '../templates/registry';
-import { defaultSections, isSectionId } from './defaults';
+import { defaultSections, isCustomSectionId, isSectionId } from './defaults';
 import { descriptionFrom } from './description';
 import { newId } from './id';
 import { sanitizeStyle, STYLE_KEYS } from './style';
@@ -11,6 +11,8 @@ import {
   SECTION_SPACINGS,
   type ContactItem,
   type ContactKind,
+  type CustomSection,
+  type CustomSectionId,
   type CvDocument,
   type CvMeta,
   type CvVersion,
@@ -165,18 +167,34 @@ function nonEmpty(list: string[] | undefined): string[] | undefined {
   return list && list.length > 0 ? list : undefined;
 }
 
-function normalizeSections(ctx: Ctx, raw: unknown, path: string): SectionConfig[] {
-  if (raw === undefined || raw === null) return defaultSections();
+/** The file's custom sections, as `meta.sections` may refer to them. */
+interface CustomIds {
+  ids: readonly CustomSectionId[];
+  /** Ids written without the `custom-` prefix, mapped to the ids they loaded as. */
+  aliases: ReadonlyMap<string, CustomSectionId>;
+}
+
+function normalizeSections(ctx: Ctx, raw: unknown, path: string, known: CustomIds): SectionConfig[] {
+  const customIds = known.ids;
+  const fallback = (): SectionConfig[] => [
+    ...defaultSections(),
+    ...customIds.map((id) => ({ id, visible: true })),
+  ];
+  if (raw === undefined || raw === null) return fallback();
   if (!Array.isArray(raw)) {
     ctx.drop(path, `expected a list, got ${describe(raw)}`);
-    return defaultSections();
+    return fallback();
   }
   const seen = new Set<SectionId>();
   const out: SectionConfig[] = [];
   raw.forEach((item, i) => {
     const itemPath = join(path, i);
-    const id = typeof item === 'string' ? item : isObj(item) ? item.id : undefined;
-    if (!isSectionId(id)) {
+    const written = typeof item === 'string' ? item : isObj(item) ? item.id : undefined;
+    const id = (typeof written === 'string' && !isSectionId(written) && known.aliases.get(written)) || written;
+    const custom = isCustomSectionId(id);
+    // A version may still list a custom section that has since been removed.
+    if (custom && !customIds.includes(id)) return;
+    if (!custom && !isSectionId(id)) {
       ctx.drop(itemPath, `unknown section ${JSON.stringify(id)}`);
       return;
     }
@@ -205,14 +223,23 @@ function normalizeSections(ctx: Ctx, raw: unknown, path: string): SectionConfig[
   for (const id of SECTION_IDS) {
     if (!seen.has(id)) out.push({ id, visible: false });
   }
+  for (const id of customIds) {
+    if (!seen.has(id)) out.push({ id, visible: true });
+  }
   return out;
 }
 
-function normalizeMeta(ctx: Ctx, raw: unknown, fallbackTitle: string, path = 'meta'): CvMeta {
+function normalizeMeta(
+  ctx: Ctx,
+  raw: unknown,
+  fallbackTitle: string,
+  customIds: CustomIds,
+  path = 'meta',
+): CvMeta {
   const meta: CvMeta = {
     title: fallbackTitle,
     templateId: DEFAULT_TEMPLATE.id,
-    sections: defaultSections(),
+    sections: normalizeSections(ctx, undefined, join(path, 'sections'), customIds),
   };
   if (raw === undefined || raw === null) return meta;
   if (!isObj(raw)) {
@@ -239,14 +266,19 @@ function normalizeMeta(ctx: Ctx, raw: unknown, fallbackTitle: string, path = 'me
     if (style) meta.style = style;
   }
 
-  meta.sections = normalizeSections(ctx, raw.sections, join(path, 'sections'));
+  meta.sections = normalizeSections(ctx, raw.sections, join(path, 'sections'), customIds);
   const excluded = nonEmpty(textList(ctx, raw, 'excluded', path));
   if (excluded) meta.excluded = [...new Set(excluded)];
   return meta;
 }
 
 /** Extra versions. A broken one is dropped rather than failing the whole file. */
-function normalizeVersions(ctx: Ctx, raw: unknown, base: CvMeta): CvVersion[] | undefined {
+function normalizeVersions(
+  ctx: Ctx,
+  raw: unknown,
+  base: CvMeta,
+  customIds: CustomIds,
+): CvVersion[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!Array.isArray(raw)) {
     ctx.drop('versions', `expected a list, got ${describe(raw)}`);
@@ -261,12 +293,49 @@ function normalizeVersions(ctx: Ctx, raw: unknown, base: CvMeta): CvVersion[] | 
       return;
     }
     const inner = new Ctx();
-    const meta = normalizeMeta(inner, item.meta, base.title, join(path, 'meta'));
+    const meta = normalizeMeta(inner, item.meta, base.title, customIds, join(path, 'meta'));
     ctx.dropped.push(...inner.dropped, ...inner.errors);
     const name = optText(ctx, item, 'name', path) ?? `Version ${i + 2}`;
     out.push({ id: idFor(item, seen), name, meta });
   });
   return out.length > 0 ? out : undefined;
+}
+
+/** Projects, and the entries of custom sections, share one shape. */
+function projectList(ctx: Ctx, obj: Obj, key: string, path: string): ProjectEntry[] {
+  return entryList<ProjectEntry>(ctx, obj, key, path, (raw, p, id) =>
+    compact({
+      id,
+      name: reqText(ctx, raw, 'name', p),
+      role: optText(ctx, raw, 'role', p),
+      start: optText(ctx, raw, 'start', p),
+      end: optText(ctx, raw, 'end', p),
+      url: optText(ctx, raw, 'url', p),
+      description: description(ctx, raw, p),
+      tech: nonEmpty(textList(ctx, raw, 'tech', p)),
+    }),
+  );
+}
+
+function customSections(ctx: Ctx, input: Obj): { custom: CustomSection[]; known: CustomIds } {
+  // Ids that already carry the prefix keep it; others are prefixed around them.
+  const reserved = new Set<string>(
+    (Array.isArray(input.custom) ? input.custom : [])
+      .map((item: unknown) => (isObj(item) ? item.id : undefined))
+      .filter(isCustomSectionId),
+  );
+  const taken = new Set<string>();
+  const aliases = new Map<string, CustomSectionId>();
+  const custom = entryList<CustomSection>(ctx, input, 'custom', '', (raw, p) => {
+    const written = typeof raw.id === 'string' && raw.id.trim() ? raw.id : undefined;
+    const prefixed = isCustomSectionId(written);
+    let id: CustomSectionId = prefixed ? written : `custom-${written ?? newId()}`;
+    if (taken.has(id) || (!prefixed && reserved.has(id))) id = `custom-${newId()}`;
+    taken.add(id);
+    if (written && !prefixed && !aliases.has(written)) aliases.set(written, id);
+    return { id, name: reqText(ctx, raw, 'name', p), entries: projectList(ctx, raw, 'entries', p) };
+  });
+  return { custom, known: { ids: custom.map((c) => c.id), aliases } };
 }
 
 function contactKind(ctx: Ctx, raw: Obj, path: string): ContactKind {
@@ -324,7 +393,8 @@ export function normalizeCv(input: unknown): ParseResult {
   }
 
   const identity = normalizeIdentity(ctx, input.identity);
-  const meta = normalizeMeta(ctx, input.meta, identity.name.trim() || 'Untitled CV');
+  const { custom, known: customIds } = customSections(ctx, input);
+  const meta = normalizeMeta(ctx, input.meta, identity.name.trim() || 'Untitled CV', customIds);
 
   const skills = entryList<SkillGroup>(ctx, input, 'skills', '', (raw, p, id) => ({
     id,
@@ -344,18 +414,7 @@ export function normalizeCv(input: unknown): ParseResult {
     }),
   );
 
-  const projects = entryList<ProjectEntry>(ctx, input, 'projects', '', (raw, p, id) =>
-    compact({
-      id,
-      name: reqText(ctx, raw, 'name', p),
-      role: optText(ctx, raw, 'role', p),
-      start: optText(ctx, raw, 'start', p),
-      end: optText(ctx, raw, 'end', p),
-      url: optText(ctx, raw, 'url', p),
-      description: description(ctx, raw, p),
-      tech: nonEmpty(textList(ctx, raw, 'tech', p)),
-    }),
-  );
+  const projects = projectList(ctx, input, 'projects', '');
 
   const experience = entryList<ExperienceEntry>(ctx, input, 'experience', '', (raw, p, id) =>
     compact({
@@ -374,7 +433,7 @@ export function normalizeCv(input: unknown): ParseResult {
     compact({ id, name: reqText(ctx, raw, 'name', p), level: optText(ctx, raw, 'level', p) }),
   );
 
-  const versions = normalizeVersions(ctx, input.versions, meta);
+  const versions = normalizeVersions(ctx, input.versions, meta, customIds);
 
   if (ctx.errors.length > 0) return { ok: false, errors: ctx.errors };
 
@@ -390,6 +449,7 @@ export function normalizeCv(input: unknown): ParseResult {
       projects,
       experience,
       languages,
+      ...(custom.length > 0 ? { custom } : {}),
       ...(versions ? { versions } : {}),
     },
   };

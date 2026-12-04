@@ -724,6 +724,29 @@ textarea {
   gap: 4px;
 }
 
+.ui-section-list .ui-icon-slot {
+  visibility: hidden;
+}
+
+.ui-add-section {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ui-add-section input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel);
+}
+
+.ui-add-section .ui-btn {
+  flex: none;
+}
+
 .ui-section-list .ui-column-toggle {
   flex: none;
   justify-content: center;

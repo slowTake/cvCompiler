@@ -16,7 +16,10 @@ export const SECTION_IDS = [
   'education',
   'languages',
 ] as const;
-export type SectionId = (typeof SECTION_IDS)[number];
+export type BuiltinSectionId = (typeof SECTION_IDS)[number];
+/** A section the user added; its content is in `CvDocument.custom`. */
+export type CustomSectionId = `custom-${string}`;
+export type SectionId = BuiltinSectionId | CustomSectionId;
 
 export const SECTION_SPACINGS = ['tight', 'normal', 'roomy'] as const;
 export type SectionSpacing = (typeof SECTION_SPACINGS)[number];
@@ -156,6 +159,14 @@ export interface LanguageEntry {
   level?: string;
 }
 
+/** A user-added section. Its entries have the same fields as projects. */
+export interface CustomSection {
+  id: CustomSectionId;
+  /** Default heading; a version can override it with SectionConfig.title. */
+  name: string;
+  entries: ProjectEntry[];
+}
+
 export interface CvDocument {
   version: typeof CV_SCHEMA_VERSION;
   meta: CvMeta;
@@ -165,6 +176,8 @@ export interface CvDocument {
   projects: ProjectEntry[];
   experience: ExperienceEntry[];
   languages: LanguageEntry[];
+  /** Sections the user added. Omitted when there are none. */
+  custom?: CustomSection[];
   /** Versions beyond the original, whose meta is `meta`. See model/versions.ts. */
   versions?: CvVersion[];
 }

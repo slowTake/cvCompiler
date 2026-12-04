@@ -348,7 +348,7 @@
 }
 
 /* Items other than entries (skills, about) stay flush with the heading. */
-.cv-skeleton-timeline .cv-section:not(.cv-section-experience, .cv-section-education, .cv-section-projects) {
+.cv-skeleton-timeline .cv-section:not(.cv-section-experience, .cv-section-education, .cv-section-projects, .cv-section-custom) {
   gap: calc(var(--cv-entry-gap) * var(--cv-density) * var(--cv-section-spacing, 1));
 }
 

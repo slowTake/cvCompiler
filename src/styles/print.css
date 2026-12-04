@@ -40,6 +40,45 @@
     position: fixed;
   }
 
+  /* Firefox ignores break-inside: avoid inside flex and grid containers and
+     slices entries (even lines of text) across pages. Print the two columns as
+     floats, and columns and sections as plain blocks, with margins standing in
+     for the flex gaps. */
+  .print-root :is(.cv-skeleton-sidebar, .cv-skeleton-sidebar-right) .cv-content {
+    display: flow-root;
+  }
+
+  .print-root :is(.cv-skeleton-sidebar, .cv-skeleton-sidebar-right) .cv-col {
+    float: left;
+    box-sizing: border-box;
+  }
+
+  .print-root :is(.cv-skeleton-sidebar, .cv-skeleton-sidebar-right) .cv-aside {
+    width: calc(var(--cv-sidebar-width) - var(--cv-sidebar-inset-x));
+  }
+
+  .print-root :is(.cv-skeleton-sidebar, .cv-skeleton-sidebar-right) .cv-main {
+    width: calc(100% - var(--cv-sidebar-width));
+  }
+
+  .print-root .cv-col,
+  .print-root .cv-section {
+    display: block;
+  }
+
+  .print-root .cv-col > * + * {
+    margin-top: calc(var(--cv-section-gap) * var(--cv-density));
+  }
+
+  .print-root .cv-section > .cv-block + .cv-block {
+    margin-top: calc(var(--cv-entry-gap) * var(--cv-density) * var(--cv-section-spacing, 1));
+  }
+
+  /* Timeline entries touch so the rail is unbroken; their gap is padding. */
+  .print-root .cv-skeleton-timeline :is(.cv-section-experience, .cv-section-education, .cv-section-projects, .cv-section-custom) > .cv-block + .cv-block {
+    margin-top: 0;
+  }
+
   .print-root a {
     text-decoration: none;
   }

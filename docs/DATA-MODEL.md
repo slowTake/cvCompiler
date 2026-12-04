@@ -19,6 +19,7 @@ All text is plain text. There are no photos, binary data or rich text.
 | `projects`   | [Project](#project)[]       | no |                                             |
 | `education`  | [Education](#education)[]   | no |                                             |
 | `languages`  | [Language](#language)[]     | no |                                             |
+| `custom`     | [CustomSection](#customsection)[] | no | Sections you added. Omitted when there are none. |
 | `versions`   | [Version](#versions)[]      | no | Extra versions of the CV. Omitted when there are none. |
 
 Every list entry has an `id` string. It keeps list editing stable. Files
@@ -42,7 +43,7 @@ repeated ids are replaced with fresh ones.
 ```
 
 - `id` is one of `about`, `skills`, `experience`, `projects`, `education`,
-  `languages`.
+  `languages`, or the id of a [custom section](#customsection).
 - `visible` defaults to `true`. `title` is an optional custom heading.
 - `spacing` is the gap between the section's items: `tight`, `normal` or
   `roomy` (0.4×, 1× and 1.6× the template's entry gap, before Density).
@@ -166,6 +167,18 @@ When `degree` is set it is the entry's title and the institution is shown under 
 ## Language
 
 `{ id, name, level? }`. `name` is required. `level` is free text (`"Native"`, `"C1"`).
+
+## CustomSection
+
+`{ id, name, entries }`, added with **Add section** under Document & sections.
+`id` starts with `custom-` (one written without it gets the prefix on load, and
+`meta.sections` may use either form) and `name` (required) is the default heading.
+`entries` have the same fields as a [Project](#project), with `name` shown as
+the title, `role` as the subtitle and `tech` as tags. An entry with only a
+description or tags prints without a title line.
+
+Like all content, custom sections are shared by every version; order,
+visibility and column are set per version in `meta.sections`.
 
 ## Import rules
 
