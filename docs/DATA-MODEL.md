@@ -171,7 +171,8 @@ When `degree` is set it is the entry's title and the institution is shown under 
 ## CustomSection
 
 `{ id, name, entries }`, added with **Add section** under Document & sections.
-`id` starts with `custom-` and `name` (required) is the default heading.
+`id` starts with `custom-` (one written without it gets the prefix on load, and
+`meta.sections` may use either form) and `name` (required) is the default heading.
 `entries` have the same fields as a [Project](#project), with `name` shown as
 the title, `role` as the subtitle and `tech` as tags. An entry with only a
 description or tags prints without a title line.

@@ -86,7 +86,8 @@ function useCustomSections(doc: CvDocument, update: Props['update'], reveal: (id
       if (mounted.current) update(restore);
       else notify('Nothing to undo: a different document is open now.');
     };
-    notify(`Removed “${name}”`, { action: { label: 'Undo', run: undo } });
+    const scope = doc.versions?.length ? ' from all versions' : '';
+    notify(`Removed “${name}”${scope}`, { action: { label: 'Undo', run: undo } });
   };
 
   return { add, remove };

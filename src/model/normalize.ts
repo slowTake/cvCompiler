@@ -167,12 +167,15 @@ function nonEmpty(list: string[] | undefined): string[] | undefined {
   return list && list.length > 0 ? list : undefined;
 }
 
-function normalizeSections(
-  ctx: Ctx,
-  raw: unknown,
-  path: string,
-  customIds: readonly CustomSectionId[],
-): SectionConfig[] {
+/** The file's custom sections, as `meta.sections` may refer to them. */
+interface CustomIds {
+  ids: readonly CustomSectionId[];
+  /** Ids written without the `custom-` prefix, mapped to the ids they loaded as. */
+  aliases: ReadonlyMap<string, CustomSectionId>;
+}
+
+function normalizeSections(ctx: Ctx, raw: unknown, path: string, known: CustomIds): SectionConfig[] {
+  const customIds = known.ids;
   const fallback = (): SectionConfig[] => [
     ...defaultSections(),
     ...customIds.map((id) => ({ id, visible: true })),
@@ -186,7 +189,8 @@ function normalizeSections(
   const out: SectionConfig[] = [];
   raw.forEach((item, i) => {
     const itemPath = join(path, i);
-    const id = typeof item === 'string' ? item : isObj(item) ? item.id : undefined;
+    const written = typeof item === 'string' ? item : isObj(item) ? item.id : undefined;
+    const id = (typeof written === 'string' && !isSectionId(written) && known.aliases.get(written)) || written;
     const custom = isCustomSectionId(id);
     // A version may still list a custom section that has since been removed.
     if (custom && !customIds.includes(id)) return;
@@ -229,7 +233,7 @@ function normalizeMeta(
   ctx: Ctx,
   raw: unknown,
   fallbackTitle: string,
-  customIds: readonly CustomSectionId[],
+  customIds: CustomIds,
   path = 'meta',
 ): CvMeta {
   const meta: CvMeta = {
@@ -273,7 +277,7 @@ function normalizeVersions(
   ctx: Ctx,
   raw: unknown,
   base: CvMeta,
-  customIds: readonly CustomSectionId[],
+  customIds: CustomIds,
 ): CvVersion[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!Array.isArray(raw)) {
@@ -313,12 +317,25 @@ function projectList(ctx: Ctx, obj: Obj, key: string, path: string): ProjectEntr
   );
 }
 
-function customSections(ctx: Ctx, input: Obj): CustomSection[] {
-  return entryList<CustomSection>(ctx, input, 'custom', '', (raw, p, id) => ({
-    id: isCustomSectionId(id) ? id : `custom-${id}`,
-    name: reqText(ctx, raw, 'name', p),
-    entries: projectList(ctx, raw, 'entries', p),
-  }));
+function customSections(ctx: Ctx, input: Obj): { custom: CustomSection[]; known: CustomIds } {
+  // Ids that already carry the prefix keep it; others are prefixed around them.
+  const reserved = new Set<string>(
+    (Array.isArray(input.custom) ? input.custom : [])
+      .map((item: unknown) => (isObj(item) ? item.id : undefined))
+      .filter(isCustomSectionId),
+  );
+  const taken = new Set<string>();
+  const aliases = new Map<string, CustomSectionId>();
+  const custom = entryList<CustomSection>(ctx, input, 'custom', '', (raw, p) => {
+    const written = typeof raw.id === 'string' && raw.id.trim() ? raw.id : undefined;
+    const prefixed = isCustomSectionId(written);
+    let id: CustomSectionId = prefixed ? written : `custom-${written ?? newId()}`;
+    if (taken.has(id) || (!prefixed && reserved.has(id))) id = `custom-${newId()}`;
+    taken.add(id);
+    if (written && !prefixed && !aliases.has(written)) aliases.set(written, id);
+    return { id, name: reqText(ctx, raw, 'name', p), entries: projectList(ctx, raw, 'entries', p) };
+  });
+  return { custom, known: { ids: custom.map((c) => c.id), aliases } };
 }
 
 function contactKind(ctx: Ctx, raw: Obj, path: string): ContactKind {
@@ -376,8 +393,7 @@ export function normalizeCv(input: unknown): ParseResult {
   }
 
   const identity = normalizeIdentity(ctx, input.identity);
-  const custom = customSections(ctx, input);
-  const customIds = custom.map((c) => c.id);
+  const { custom, known: customIds } = customSections(ctx, input);
   const meta = normalizeMeta(ctx, input.meta, identity.name.trim() || 'Untitled CV', customIds);
 
   const skills = entryList<SkillGroup>(ctx, input, 'skills', '', (raw, p, id) => ({

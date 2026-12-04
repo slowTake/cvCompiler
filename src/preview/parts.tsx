@@ -270,19 +270,24 @@ function ProjectItem({ entry }: { entry: ProjectEntry }) {
   );
 }
 
-/** An entry of a user-added section. Text alone gets no heading line. */
+/**
+ * An entry of a user-added section. Text alone gets no heading line. Without
+ * a title, the subtitle (or else the URL) takes its place.
+ */
 function CustomItem({ entry }: { entry: ProjectEntry }) {
   const hasHead = [entry.name, entry.role, entry.url, entry.start, entry.end].some(hasText);
   const hasBody = hasText(entry.description) || !!entry.tech?.some(hasText);
+  const titled = hasText(entry.name);
+  const title = [entry.name, entry.role, entry.url].find(hasText);
   return (
     <article className="cv-entry" data-edit-entry={entry.id}>
       {(hasHead || !hasBody) && (
         <EntryHead
-          name={entry.name || (hasHead ? '' : 'Entry')}
-          org={entry.role}
+          name={title ?? (hasHead ? '' : 'Entry')}
+          org={titled ? entry.role : undefined}
           href={safeHref(entry.url)}
           dates={dateRange(entry.start, entry.end)}
-          fields={{ name: 'name', org: 'role' }}
+          fields={{ name: !titled && hasText(entry.role) ? 'role' : 'name', org: 'role' }}
         />
       )}
       <Description text={entry.description} />
