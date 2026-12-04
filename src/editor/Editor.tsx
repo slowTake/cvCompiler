@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { sectionTitle } from '../model/defaults';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isCustomSectionId, sectionTitle } from '../model/defaults';
 import type { EditTarget } from '../model/editTarget';
-import type { CvDocument, ListSectionKey, SectionId } from '../model/types';
+import { addCustomSection, removeCustomSection, sectionsOf } from '../model/sections';
+import type { BuiltinSectionId, CustomSectionId, CvDocument, ListSectionKey, ProjectEntry, SectionConfig } from '../model/types';
 import { loadUiState, saveUiState } from '../persistence/cache';
 import { getTemplate } from '../templates/registry';
+import { useToast } from '../ui/toast';
 import { SKELETONS } from '../templates/skeletons';
 import { EditFocusContext, focusWithin } from './editFocus';
 import { formSectionDomId } from './FormSection';
+import { CustomSection } from './sections/CustomSection';
 import { DesignSection } from './sections/DesignSection';
 import { EducationSection } from './sections/EducationSection';
 import { ExperienceSection } from './sections/ExperienceSection';
@@ -54,7 +57,40 @@ function useOpenSections() {
   return { open, toggle, reveal };
 }
 
-type ListSectionId = Exclude<SectionId, 'about'>;
+type ListSectionId = Exclude<BuiltinSectionId, 'about'>;
+
+/** Adding and removing user-made sections; removal can be undone from a toast. */
+function useCustomSections(doc: CvDocument, update: Props['update'], reveal: (id: string, scroll?: boolean) => void) {
+  const { notify } = useToast();
+  // Undo does nothing once this Editor is gone (a different document is loaded).
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const add = (name: string) => {
+    // Computed outside the updater so the new id is known.
+    const added = addCustomSection(doc, name);
+    update(() => added.doc);
+    reveal(added.id, false);
+  };
+
+  const remove = (id: CustomSectionId) => {
+    const { doc: next, restore } = removeCustomSection(doc, id);
+    const name = doc.custom?.find((c) => c.id === id)?.name || 'section';
+    update(() => next);
+    const undo = () => {
+      if (mounted.current) update(restore);
+      else notify('Nothing to undo: a different document is open now.');
+    };
+    notify(`Removed “${name}”`, { action: { label: 'Undo', run: undo } });
+  };
+
+  return { add, remove };
+}
 
 /**
  * Opens the section a preview click points at. Entries are expanded and
@@ -88,6 +124,7 @@ export function Editor({ doc, update, editTarget }: Props) {
   const editFocus = useEditTarget(editTarget, open, reveal);
   const skeleton = SKELETONS[getTemplate(doc.meta.templateId).skeleton];
   const chrome = (id: string) => ({ open: open.has(id), onToggle: toggle });
+  const custom = useCustomSections(doc, update, reveal);
   const setList =
     <K extends ListSectionKey>(key: K) =>
     (value: CvDocument[K]) =>
@@ -135,15 +172,25 @@ export function Editor({ doc, update, editTarget }: Props) {
     ),
   };
 
+  const setEntries = (id: CustomSectionId) => (entries: ProjectEntry[]) =>
+    update((d) => ({ ...d, custom: d.custom?.map((c) => (c.id === id ? { ...c, entries } : c)) }));
+
+  const formFor = (s: SectionConfig): ReactNode => {
+    const { id } = s;
+    const title = sectionTitle(s, doc.custom);
+    if (id === 'about') return null;
+    if (!isCustomSectionId(id)) return listSections[id](title);
+    const value = doc.custom?.find((c) => c.id === id);
+    return value && <CustomSection key={id} title={title} value={value} onChange={setEntries(id)} {...chrome(id)} />;
+  };
+
   // The form follows the CV's own section order. About lives in Identity.
-  const ordered = doc.meta.sections.filter(
-    (s): s is typeof s & { id: ListSectionId } => s.id !== 'about',
-  );
+  const ordered = sectionsOf(doc).filter((s) => s.id !== 'about');
   const nav: { id: string; label: string }[] = [
     { id: 'design', label: 'Design' },
     { id: 'layout', label: 'Sections' },
     { id: 'identity', label: 'Identity' },
-    ...ordered.map((s) => ({ id: s.id, label: sectionTitle(s) })),
+    ...ordered.map((s) => ({ id: s.id, label: sectionTitle(s, doc.custom) })),
   ];
 
   return (
@@ -164,7 +211,9 @@ export function Editor({ doc, update, editTarget }: Props) {
         <div className="ui-form">
           <DesignSection doc={doc} onChange={(meta) => update((d) => ({ ...d, meta }))} {...chrome('design')} />
           <LayoutSection
-            value={doc.meta}
+            doc={doc}
+            onAdd={custom.add}
+            onRemove={custom.remove}
             skeleton={skeleton}
             onChange={(meta) => update((d) => ({ ...d, meta }))}
             {...chrome('layout')}
@@ -174,7 +223,7 @@ export function Editor({ doc, update, editTarget }: Props) {
             onChange={(identity) => update((d) => ({ ...d, identity }))}
             {...chrome('identity')}
           />
-          {ordered.map((s) => listSections[s.id](sectionTitle(s)))}
+          {ordered.map(formFor)}
         </div>
       </div>
     </EditFocusContext.Provider>

@@ -3,7 +3,10 @@ import { newId } from './id';
 import {
   CV_SCHEMA_VERSION,
   SECTION_IDS,
+  type BuiltinSectionId,
   type ContactItem,
+  type CustomSection,
+  type CustomSectionId,
   type CvDocument,
   type EducationEntry,
   type ExperienceEntry,
@@ -15,7 +18,7 @@ import {
   type SkillGroup,
 } from './types';
 
-export const SECTION_LABELS: Record<SectionId, string> = {
+export const SECTION_LABELS: Record<BuiltinSectionId, string> = {
   about: 'About',
   skills: 'Skills',
   experience: 'Experience',
@@ -24,7 +27,7 @@ export const SECTION_LABELS: Record<SectionId, string> = {
   languages: 'Languages',
 };
 
-export const DEFAULT_SECTION_ORDER: readonly SectionId[] = [
+export const DEFAULT_SECTION_ORDER: readonly BuiltinSectionId[] = [
   'about',
   'experience',
   'projects',
@@ -37,12 +40,22 @@ export function defaultSections(): SectionConfig[] {
   return DEFAULT_SECTION_ORDER.map((id) => ({ id, visible: true }));
 }
 
-export function sectionTitle(config: SectionConfig): string {
-  return config.title?.trim() || SECTION_LABELS[config.id];
+export function isSectionId(value: unknown): value is BuiltinSectionId {
+  return typeof value === 'string' && (SECTION_IDS as readonly string[]).includes(value);
 }
 
-export function isSectionId(value: unknown): value is SectionId {
-  return typeof value === 'string' && (SECTION_IDS as readonly string[]).includes(value);
+export function isCustomSectionId(value: unknown): value is CustomSectionId {
+  return typeof value === 'string' && value.startsWith('custom-');
+}
+
+/** A section's name before any per-version heading override. */
+export function sectionLabel(id: SectionId, custom?: readonly CustomSection[]): string {
+  if (!isCustomSectionId(id)) return SECTION_LABELS[id];
+  return custom?.find((c) => c.id === id)?.name.trim() || 'New section';
+}
+
+export function sectionTitle(config: SectionConfig, custom?: readonly CustomSection[]): string {
+  return config.title?.trim() || sectionLabel(config.id, custom);
 }
 
 export function emptyDocument(): CvDocument {
@@ -58,6 +71,7 @@ export function emptyDocument(): CvDocument {
   };
 }
 
+export const newCustomSection = (name: string): CustomSection => ({ id: `custom-${newId()}`, name, entries: [] });
 export const newContact = (): ContactItem => ({ id: newId(), kind: 'email', value: '' });
 export const newLink = (): LinkItem => ({ id: newId(), url: '' });
 export const newSkillGroup = (): SkillGroup => ({ id: newId(), name: '', items: [] });

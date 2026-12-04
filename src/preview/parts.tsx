@@ -9,7 +9,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { sectionTitle } from '../model/defaults';
+import { isCustomSectionId, sectionTitle } from '../model/defaults';
 import { parseDescription } from '../model/description';
 import { sectionTitleField } from '../model/editTarget';
 import { parseInline } from '../model/inline';
@@ -91,21 +91,23 @@ export function IdentityBlock({ identity }: { identity: Identity }) {
 /** A section whose heading travels with its first item; every item is an unbreakable block. */
 function SectionShell({
   config,
+  title,
   items,
 }: {
   config: SectionConfig;
+  title?: string;
   items: { key: string; node: ReactNode }[];
 }) {
   if (items.length === 0) return null;
   const [first, ...rest] = items;
   return (
     <section
-      className={`cv-section cv-section-${config.id}${config.spacing ? ` cv-spacing-${config.spacing}` : ''}`}
+      className={`cv-section cv-section-${isCustomSectionId(config.id) ? 'custom' : config.id}${config.spacing ? ` cv-spacing-${config.spacing}` : ''}`}
       data-edit-section={config.id === 'about' ? 'identity' : config.id}
     >
       <div className="cv-block">
         <h2 className="cv-heading" data-edit-section="layout" data-edit-field={sectionTitleField(config.id)}>
-          {sectionTitle(config)}
+          {title ?? sectionTitle(config)}
         </h2>
         {first.node}
       </div>
@@ -268,6 +270,27 @@ function ProjectItem({ entry }: { entry: ProjectEntry }) {
   );
 }
 
+/** An entry of a user-added section. Text alone gets no heading line. */
+function CustomItem({ entry }: { entry: ProjectEntry }) {
+  const hasHead = [entry.name, entry.role, entry.url, entry.start, entry.end].some(hasText);
+  const hasBody = hasText(entry.description) || !!entry.tech?.some(hasText);
+  return (
+    <article className="cv-entry" data-edit-entry={entry.id}>
+      {(hasHead || !hasBody) && (
+        <EntryHead
+          name={entry.name || (hasHead ? '' : 'Entry')}
+          org={entry.role}
+          href={safeHref(entry.url)}
+          dates={dateRange(entry.start, entry.end)}
+          fields={{ name: 'name', org: 'role' }}
+        />
+      )}
+      <Description text={entry.description} />
+      <Tags items={entry.tech} field="tech" />
+    </article>
+  );
+}
+
 function EducationItem({ entry }: { entry: EducationEntry }) {
   const hasDegree = hasText(entry.degree);
   return (
@@ -286,7 +309,18 @@ function EducationItem({ entry }: { entry: EducationEntry }) {
 
 /** Renders one CV section by id, or nothing when it has no content. */
 export function CvSection({ config, doc }: { config: SectionConfig; doc: CvDocument }) {
-  switch (config.id) {
+  const { id } = config;
+  if (isCustomSectionId(id)) {
+    const entries = doc.custom?.find((c) => c.id === id)?.entries ?? [];
+    return (
+      <SectionShell
+        config={config}
+        title={sectionTitle(config, doc.custom)}
+        items={entries.map((e) => ({ key: e.id, node: <CustomItem entry={e} /> }))}
+      />
+    );
+  }
+  switch (id) {
     case 'about': {
       const about = doc.identity.about;
       if (!hasText(about)) return null;

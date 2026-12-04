@@ -1,15 +1,19 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, ListOrdered, PanelLeft, PanelRight } from 'lucide-react';
-import { SECTION_LABELS } from '../../model/defaults';
+import { ArrowDown, ArrowUp, Eye, EyeOff, ListOrdered, PanelLeft, PanelRight, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { isCustomSectionId, sectionLabel } from '../../model/defaults';
 import { sectionTitleField } from '../../model/editTarget';
 import { moveItem, optional, replaceAt } from '../../model/list';
-import type { CvMeta, SectionConfig, SectionSpacing } from '../../model/types';
+import { sectionsOf } from '../../model/sections';
+import type { CustomSectionId, CvDocument, CvMeta, SectionConfig, SectionSpacing } from '../../model/types';
 import { isInSidebar, toggleSidebar, type SkeletonInfo } from '../../templates/skeletons';
 import { TextField } from '../fields';
 import { FormSection, type SectionChrome } from '../FormSection';
 
 interface Props extends SectionChrome {
-  value: CvMeta;
+  doc: CvDocument;
   onChange: (next: CvMeta) => void;
+  onAdd: (name: string) => void;
+  onRemove: (id: CustomSectionId) => void;
   /** The current template's layout; decides whether sections can move to a sidebar. */
   skeleton: SkeletonInfo;
 }
@@ -25,8 +29,35 @@ function withSpacing(s: SectionConfig, spacing: SectionSpacing): SectionConfig {
   return spacing === 'normal' ? rest : { ...rest, spacing };
 }
 
-export function LayoutSection({ value, onChange, skeleton, ...chrome }: Props) {
-  const sections = value.sections;
+function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
+  const [name, setName] = useState('');
+  return (
+    <form
+      className="ui-add-section"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        onAdd(name);
+        setName('');
+      }}
+    >
+      <input
+        type="text"
+        aria-label="New section name"
+        placeholder="New section name, e.g. Volunteering"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <button type="submit" className="ui-btn ui-btn-small" disabled={!name.trim()}>
+        <Plus size={13} /> Add section
+      </button>
+    </form>
+  );
+}
+
+export function LayoutSection({ doc, onChange, onAdd, onRemove, skeleton, ...chrome }: Props) {
+  const value = doc.meta;
+  const sections = sectionsOf(doc);
   const setSections = (next: CvMeta['sections']) => onChange({ ...value, sections: next });
   const hasSidebar = skeleton.sidebarSections.length > 0;
 
@@ -45,77 +76,100 @@ export function LayoutSection({ value, onChange, skeleton, ...chrome }: Props) {
         {hasSidebar && ' Sidebar / Main moves a section between the two columns.'}
       </p>
       <ol className="ui-section-list">
-        {sections.map((s, i) => (
-          <li key={s.id} className={s.visible ? '' : 'is-hidden'}>
-            <button
-              type="button"
-              className="ui-icon-btn"
-              aria-pressed={s.visible}
-              aria-label={`${s.visible ? 'Hide' : 'Show'} ${SECTION_LABELS[s.id]}`}
-              title={s.visible ? 'Visible: click to hide' : 'Hidden: click to show'}
-              onClick={() => setSections(replaceAt(sections, i, { ...s, visible: !s.visible }))}
-            >
-              {s.visible ? <Eye size={15} /> : <EyeOff size={15} />}
-            </button>
-            <input
-              type="text"
-              data-field={sectionTitleField(s.id)}
-              title="Rename this heading"
-              aria-label={`Heading for ${SECTION_LABELS[s.id]}`}
-              value={s.title ?? ''}
-              placeholder={SECTION_LABELS[s.id]}
-              onChange={(e) => {
-                const next = { ...s, title: optional(e.target.value) };
-                if (next.title === undefined) delete next.title;
-                setSections(replaceAt(sections, i, next));
-              }}
-            />
-            {hasSidebar && (
+        {sections.map((s, i) => {
+          const label = sectionLabel(s.id, doc.custom);
+          const id = s.id;
+          return (
+            <li key={s.id} className={s.visible ? '' : 'is-hidden'}>
               <button
                 type="button"
-                className={`ui-btn ui-btn-small ui-column-toggle${isInSidebar(skeleton, s) ? ' is-active' : ''}`}
-                aria-label={`${SECTION_LABELS[s.id]}: ${isInSidebar(skeleton, s) ? 'in the sidebar' : 'in the main column'}. Click to move.`}
-                title="Click to move to the other column"
-                onClick={() => setSections(replaceAt(sections, i, toggleSidebar(skeleton, s)))}
+                className="ui-icon-btn"
+                aria-pressed={s.visible}
+                aria-label={`${s.visible ? 'Hide' : 'Show'} ${label}`}
+                title={s.visible ? 'Visible: click to hide' : 'Hidden: click to show'}
+                onClick={() => setSections(replaceAt(sections, i, { ...s, visible: !s.visible }))}
               >
-                {isInSidebar(skeleton, s) ? <PanelLeft size={13} /> : <PanelRight size={13} />}
-                {isInSidebar(skeleton, s) ? 'Sidebar' : 'Main'}
+                {s.visible ? <Eye size={15} /> : <EyeOff size={15} />}
               </button>
-            )}
-            <select
-              className="ui-section-spacing"
-              aria-label={`Spacing between items in ${SECTION_LABELS[s.id]}`}
-              title="Spacing between items"
-              value={s.spacing ?? 'normal'}
-              onChange={(e) => setSections(replaceAt(sections, i, withSpacing(s, e.target.value as SectionSpacing)))}
-            >
-              {SPACING_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="ui-icon-btn"
-              aria-label={`Move ${SECTION_LABELS[s.id]} up`}
-              disabled={i === 0}
-              onClick={() => setSections(moveItem(sections, i, -1))}
-            >
-              <ArrowUp size={15} />
-            </button>
-            <button
-              type="button"
-              className="ui-icon-btn"
-              aria-label={`Move ${SECTION_LABELS[s.id]} down`}
-              disabled={i === sections.length - 1}
-              onClick={() => setSections(moveItem(sections, i, 1))}
-            >
-              <ArrowDown size={15} />
-            </button>
-          </li>
-        ))}
+              <input
+                type="text"
+                data-field={sectionTitleField(s.id)}
+                title="Rename this heading"
+                aria-label={`Heading for ${label}`}
+                value={s.title ?? ''}
+                placeholder={label}
+                onChange={(e) => {
+                  const next = { ...s, title: optional(e.target.value) };
+                  if (next.title === undefined) delete next.title;
+                  setSections(replaceAt(sections, i, next));
+                }}
+              />
+              {hasSidebar && (
+                <button
+                  type="button"
+                  className={`ui-btn ui-btn-small ui-column-toggle${isInSidebar(skeleton, s) ? ' is-active' : ''}`}
+                  aria-label={`${label}: ${isInSidebar(skeleton, s) ? 'in the sidebar' : 'in the main column'}. Click to move.`}
+                  title="Click to move to the other column"
+                  onClick={() => setSections(replaceAt(sections, i, toggleSidebar(skeleton, s)))}
+                >
+                  {isInSidebar(skeleton, s) ? <PanelLeft size={13} /> : <PanelRight size={13} />}
+                  {isInSidebar(skeleton, s) ? 'Sidebar' : 'Main'}
+                </button>
+              )}
+              <select
+                className="ui-section-spacing"
+                aria-label={`Spacing between items in ${label}`}
+                title="Spacing between items"
+                value={s.spacing ?? 'normal'}
+                onChange={(e) => setSections(replaceAt(sections, i, withSpacing(s, e.target.value as SectionSpacing)))}
+              >
+                {SPACING_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="ui-icon-btn"
+                aria-label={`Move ${label} up`}
+                disabled={i === 0}
+                onClick={() => setSections(moveItem(sections, i, -1))}
+              >
+                <ArrowUp size={15} />
+              </button>
+              <button
+                type="button"
+                className="ui-icon-btn"
+                aria-label={`Move ${label} down`}
+                disabled={i === sections.length - 1}
+                onClick={() => setSections(moveItem(sections, i, 1))}
+              >
+                <ArrowDown size={15} />
+              </button>
+              {isCustomSectionId(id) ? (
+                <button
+                  type="button"
+                  className="ui-icon-btn ui-danger"
+                  aria-label={`Remove ${label}`}
+                  title="Remove this section"
+                  onClick={() => onRemove(id)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              ) : (
+                // Keeps the columns lined up with the rows that can be removed.
+                !!doc.custom?.length && (
+                  <span className="ui-icon-btn ui-icon-slot" aria-hidden="true">
+                    <Trash2 size={15} />
+                  </span>
+                )
+              )}
+            </li>
+          );
+        })}
       </ol>
+      <AddSection onAdd={onAdd} />
     </FormSection>
   );
 }

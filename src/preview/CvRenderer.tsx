@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from 'react';
+import { sectionsOf } from '../model/sections';
 import { resolveStyle, styleToCssVars } from '../model/style';
 import type { CvDocument, StyleOverrides } from '../model/types';
 import { themeClass, type TemplateDef } from '../templates/registry';
@@ -18,7 +19,7 @@ export interface CvRendererProps {
 export function CvRenderer({ doc, template, overrides, pages = 1, pageRef }: CvRendererProps) {
   const style = resolveStyle(template.defaults, overrides);
   const Skeleton = SKELETON_COMPONENTS[template.skeleton];
-  const sections = doc.meta.sections.filter((s) => s.visible);
+  const sections = sectionsOf(doc).filter((s) => s.visible);
   const inline = {
     ...styleToCssVars(style),
     minHeight: `calc(297mm * ${pages})`,

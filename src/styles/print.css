@@ -75,7 +75,7 @@
   }
 
   /* Timeline entries touch so the rail is unbroken; their gap is padding. */
-  .print-root .cv-skeleton-timeline :is(.cv-section-experience, .cv-section-education, .cv-section-projects) > .cv-block + .cv-block {
+  .print-root .cv-skeleton-timeline :is(.cv-section-experience, .cv-section-education, .cv-section-projects, .cv-section-custom) > .cv-block + .cv-block {
     margin-top: 0;
   }
 

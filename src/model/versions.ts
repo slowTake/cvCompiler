@@ -66,6 +66,7 @@ export function renderedVersion(doc: CvDocument, id: string): CvDocument {
     projects: keep(doc.projects),
     experience: keep(doc.experience),
     languages: keep(doc.languages),
+    ...(doc.custom ? { custom: doc.custom.map((c) => ({ ...c, entries: keep(c.entries) })) } : {}),
   };
 }
 
